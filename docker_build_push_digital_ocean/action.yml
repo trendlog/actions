@@ -1,0 +1,48 @@
+name: "Docker build & push To Digital Ocean"
+description: "Build docker image and push to digital ocean registry"
+inputs:
+  digital-ocean-access-token:
+    description: "Digital Ocean Access Token"
+    required: true
+  image:
+    description: "Docker tag"
+    required: true
+  directory:
+    description: "Where to build the image from"
+    required: false
+    default: "./"
+  dockerfile:
+    description: "Dockerfile"
+    required: false
+    default: "Dockerfile"
+runs:
+  using: "composite"
+  steps:
+    - uses: crazy-max/ghaction-github-runtime@v2
+
+    - name: Build image
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        DOCKER_BUILDKIT: "1"
+        SENTRY_AUTH_TOKEN: ${{ inputs.sentry-auth-token }}
+      run: |
+        docker buildx create --use --driver=docker-container
+        docker buildx build --file ${{ inputs.dockerfile }} \
+          --tag ${{ inputs.image }} \
+          --load \
+          --cache-to type=gha,scope=${{ github.ref_name }}-${{ inputs.directory }} \
+          --cache-from type=gha,scope=${{ github.ref_name }}-${{ inputs.directory }} \
+          --build-arg CI \
+          .
+
+    - name: Install doctl # install the doctl on the runner
+      uses: digitalocean/action-doctl@v2
+      with:
+        token: ${{ inputs.digital-ocean-access-token }}
+
+    - name: Push image
+      shell: bash
+      run: |
+        doctl registry login
+        DOCKER_BUILDKIT=1 docker push ${{ inputs.image }}
